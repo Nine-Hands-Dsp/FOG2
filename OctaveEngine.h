@@ -1,5 +1,5 @@
 // =============================================================================
-//  FOG2 (Studio Wiga) - polyphonic octave engine
+//  FOG2 (NINE HANDS | DSP) - polyphonic octave engine
 // How it works:
 //   * the mono input is split by a bank of ~150 narrow complex band-pass filters
 //     (log spaced, ~2 bands per semitone above 170 Hz, 5 Hz apart below).
