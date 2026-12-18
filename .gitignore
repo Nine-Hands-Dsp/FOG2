@@ -1,0 +1,18 @@
+# Fichiers produits par la compilation : pas sauvegardes (refaits a chaque build)
+build/
+build-*/
+Build/
+cmake-build-*/
+_deps/
+Sorties/
+dist/
+out/
+.vs/
+*.user
+*.obj
+*.pdb
+*.ilk
+Thumbs.db
+desktop.ini
+.git-github/
+docs/*.pdf

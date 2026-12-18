@@ -578,12 +578,14 @@ void FogProcessor::setStateInformation (const void* data, int size)
     latchingPedals = (bool) state.getProperty ("latching", false);
     currentProgram = (int) state.getProperty ("program", 0);
     uiHeight = (int) state.getProperty ("uiHeight3", 0);      // v2 : les tailles v1 (autre repere) ne sont pas reprises
+    uiHeight = 0;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
     {
         // v2.1 : taille du menu ; projet v2 : sa hauteur si c'est une des trois tailles du menu (495 / 557 / 743)
         int idx = -1;
         const int hs[3] = { 495, 557, 743 };
         for (int i = 0; i < 3; ++i) if (uiHeight.load() > 0 && std::abs (uiHeight.load() - hs[i]) <= 2) idx = i;
         uiSizeIdx = juce::jlimit (-1, 2, (int) state.getProperty ("uiSize", idx));
+        uiSizeIdx = -1;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
     }
     apvts.replaceState (state);
 }
