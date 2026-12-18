@@ -1,0 +1,16 @@
+Fog Z v2.2.0 (NINE HANDS | DSP) - compilation en local
+
+WINDOWS
+1. Installer une fois : Visual Studio 2022 Community (cocher "Développement Desktop en C++"),
+   CMake (https://cmake.org, cocher "Add to PATH") et Git (https://git-scm.com).
+2. Double-cliquer sur COMPILER_WINDOWS.bat.
+   Le premier lancement télécharge JUCE 8.0.15 (quelques minutes) ; les suivants sont plus rapides.
+   Si JUCE est déjà sur le PC : définir la variable JUCE_DIR (ex. set JUCE_DIR=C:\JUCE) avant de lancer.
+3. Résultat : build\FogZ_artefacts\Release\VST3\Fog Z.vst3
+   -> le copier dans C:\Program Files\Common Files\VST3\ puis re-scanner dans Reaper.
+
+macOS
+1. Installer Xcode, CMake et Git.
+2. Double-cliquer sur compiler_macos.command (le plugin est copié dans ~/Library/Audio/Plug-Ins/VST3).
+
+Avec NineHands Compilateur : choisir ce dossier (celui qui contient CMakeLists.txt).
