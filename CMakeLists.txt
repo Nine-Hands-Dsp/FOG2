@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "")
 
-project(FogZ VERSION 2.2.1)
+project(FogZ VERSION 2.2.2)
 
 # Local builds can point to an existing JUCE checkout:  cmake -B build -DJUCE_DIR=/path/to/JUCE
 if(DEFINED JUCE_DIR)
@@ -28,7 +28,7 @@ juce_add_binary_data(FogZAssets SOURCES
   Poppins-Regular.ttf Poppins-Medium.ttf Poppins-Bold.ttf)
 
 juce_add_plugin(FogZ
-  COMPANY_NAME "NINE HANDS | DSP"
+  COMPANY_NAME "Nine Hands DSP"
   PLUGIN_MANUFACTURER_CODE Wiga
   PLUGIN_CODE WgF2
   FORMATS VST3
