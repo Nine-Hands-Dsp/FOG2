@@ -40,6 +40,7 @@ public:
     void setWindowHeight (int h);
     void setGlowPercent (int pc);
     void flash (const juce::String& text, double seconds = 2.5);
+    void say (const juce::String&);
 
     // outil de rendu (captures)
     void forceRenderScale (float sc) { forcedScale = sc; rebuildCaches (sc); }
@@ -82,6 +83,8 @@ private:
     FogProcessor& proc;
     NineHandsMenu::MenuLnf menuLnf;
     NineHandsWindow::HostLock hostLock;    // fenetre du DAW : jamais sous 60 %, jamais au-dela de 150 %
+    NineHandsWindow::SizeKeeper sizeKeeper;
+    NineHandsPresets::Menus userPresets { proc.presets, *this, [this] (const juce::String& s) { say (s); } };
     juce::Typeface::Ptr regularFace, mediumFace, boldFace;
     std::unique_ptr<juce::Drawable> silk, logo;
     juce::Path textPath;                               // textes de la serigraphie (unites)
@@ -89,7 +92,7 @@ private:
 
     juce::Image background, bgScaled, capImg, btnDown, lensRed, lensAmber, lensGreen, haloRed, haloAmber, haloGreen,
                 domeAmber, haloDome;
-    juce::Image knobShadow, knobStack, knobHighlight, knobFrame, knobScratch;   // gros bouton : calques prets a la bonne taille
+    juce::Image knobShadow, knobStack, knobHighlight, knobFrame;   // gros bouton : calques prets a la bonne taille
     juce::Image knobLayers[5];                          // shadow, crown, cap, marker, highlight (512 px)
     int cacheW = 0, cacheH = 0;
     float cacheScale = 0.0f, forcedScale = 0.0f;
@@ -105,8 +108,8 @@ private:
     bool dryDown = false, qDown = false, fsPreDown = false, fsBypDown = false;
     double dryUpAt = 0.0, qUpAt = 0.0;
 
-    // gros bouton PRESET : rotation par crans, flou de mouvement
-    float knobAngle = 0.0f, knobTarget = 0.0f, knobBlur = 0.0f, knobBlurDir = 1.0f, drawnKnobAngle = 1.0e9f, drawnKnobBlur = -1.0f;
+    // gros bouton PRESET : rotation par crans
+    float knobAngle = 0.0f, knobTarget = 0.0f, drawnKnobAngle = 1.0e9f;
     int knobSnapStep = 0;
     bool knobDown = false, knobDragged = false, knobSaved = false;
     juce::uint32 knobDownTime = 0, knobClickTime = 0;
@@ -127,7 +130,7 @@ private:
     double statusUntil = 0.0;
     float statusAlpha = 0.0f;
     float lastVals[8] {};
-    int lastDryFx = -1, lastQ = -1; bool lastByp = false; int lastLoaded = -2, lastFactory = -2;
+    int lastDryFx = -1, lastQ = -1; bool lastByp = false; int lastPresetCounter = 0;
     float dStatus = -1.0f; juce::String dStatusText, dPresetText; Hit dHover = Hit::none;
     float drawnFader[8];
 

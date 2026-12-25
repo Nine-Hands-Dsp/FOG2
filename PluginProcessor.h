@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
 #include "OctaveEngine.h"
+#include "NineHandsPresets.h"
 
 // order used everywhere (faders, presets)
 namespace FogIDs
@@ -68,6 +69,15 @@ public:
     std::atomic<int> lastFactory { -1 };      // dernier son d'usine charge dans les faders (-1 = un preset 1-8 ou rien)
     FogPreset captureCurrent() const;
 
+    // presets du dossier choisi (NineHandsPresets.h), en plus des 8 presets de la pedale
+    NineHandsPresets::Library presets { JucePlugin_Name, [this] (juce::XmlElement& x) { NineHandsPresets::writeParameters (*this, x, { FogIDs::bypass }); },
+                                        [this] (const juce::XmlElement& x) { NineHandsPresets::readParameters (*this, x, { FogIDs::bypass }); },
+                                        [this] { loaded = -1; lastFactory = -1; folderPreset = captureCurrent(); onFolder = true; ++presetCounter; },
+                                        [] (NineHandsPresets::Library& l) { l.importSlots (l.appData().getChildFile ("Fog Z").getChildFile ("UserPresets.xml")); } };
+    bool isFolderPreset() const { return onFolder; }            // dernier preset charge = un preset du dossier
+    bool isFolderPresetEdited() const;                          // ... et un reglage a bouge depuis
+    std::atomic<int> presetCounter { 0 };                       // +1 a chaque preset charge : la fenetre affiche son nom tout de suite
+
     int  getSelected() const { return selected.load(); }
     int  getLoaded()   const { return loaded.load(); }
     juce::uint32 getSaveBlinkStart() const { return saveBlinkStart.load(); }
@@ -86,10 +96,7 @@ public:
     std::atomic<int> lastLearned { -1 };          // dernière commande apprise (lue et remise à -1 par la fenêtre)
     void clearMidiMap();                          // efface toutes les assignations (-1)
     std::atomic<bool> latchingPedals { false };    // pedal sends 127 / 0 on alternate presses
-    std::atomic<float> uiScale { 0.67f };          // window scale (0.67 = default, never smaller)
-    std::atomic<bool>  uiScaleSet { false };       // ancien format (v1) : lu pour compatibilité, plus utilisé
-    std::atomic<int>   uiSizeIdx { -1 };          // v2.1 : taille choisie au menu pour ce projet (0..2), -1 = taille par defaut
-    std::atomic<int>   uiHeight { 0 };             // v2 : hauteur de fenêtre choisie pour cette instance (0 = taille par défaut)
+    std::atomic<int>   uiSizeIdx { -1 };          // v2.1 : taille choisie au menu de cette instance (0..2), -1 = taille par defaut
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -99,6 +106,8 @@ private:
     void setParam (const char* id, float plainValue);
 
     std::array<FogPreset, 8> slots;
+    FogPreset folderPreset;                 // reglages du preset du dossier en cours (thread de messages)
+    bool onFolder = false;
     std::atomic<int> selected { 0 }, loaded { -1 };
     std::atomic<juce::uint32> saveBlinkStart { 0 };
     std::atomic<int> pendingPresetPress { 0 }, pendingProgram { -1 }, pendingFactory { -1 }, currentProgram { 0 };

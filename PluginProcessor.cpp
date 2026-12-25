@@ -400,13 +400,14 @@ void FogProcessor::loadPreset (int idx)
     applyToParams (*this, p, [this] (const char* id, float v) { setParam (id, v); });
     loaded = idx;
     lastFactory = -1;
+    onFolder = false; ++presetCounter;
 }
 
 void FogProcessor::savePreset (int idx)
 {
     idx = juce::jlimit (0, 7, idx);
     slots[(size_t) idx] = captureCurrent();
-    selected = idx; loaded = idx;
+    selected = idx; loaded = idx; onFolder = false; ++presetCounter;
     saveBlinkStart = juce::Time::getMillisecondCounter();
 }
 
@@ -432,6 +433,7 @@ void FogProcessor::applyFactory (int fi)
     applyToParams (*this, list[(size_t) fi].p, [this] (const char* id, float v) { setParam (id, v); });
     loaded = -1;
     lastFactory = fi;
+    onFolder = false; ++presetCounter;
 }
 
 static bool samePreset (const FogPreset& a, const FogPreset& b)
@@ -442,19 +444,22 @@ static bool samePreset (const FogPreset& a, const FogPreset& b)
 
 juce::String FogProcessor::presetLine() const
 {
+    if (onFolder) return presets.line (isFolderPresetEdited() ? NineHandsPresets::editedIndex : NineHandsPresets::userIndex, 0, [] (int) { return juce::String(); });
     const auto& list = getFactoryPresets();
     const int l = loaded.load();
     if (l >= 0)
     {
         const auto& s = slots[(size_t) l];
         const juce::String name = samePreset (s, list[(size_t) l].p) ? juce::String (list[(size_t) l].name) : juce::String ("User");
-        return juce::String (l + 1) + ". " + name + (isModified() ? "  (edited)" : "");
+        return juce::String (l + 1) + ". " + name + (isModified() ? " *" : "");
     }
     const int f = lastFactory.load();
     if (f >= 0 && f < (int) list.size())
-        return juce::String (list[(size_t) f].name) + (samePreset (captureCurrent(), list[(size_t) f].p) ? "" : "  (edited)");
+        return juce::String (list[(size_t) f].name) + (samePreset (captureCurrent(), list[(size_t) f].p) ? "" : " *");
     return "Edited";
 }
+
+bool FogProcessor::isFolderPresetEdited() const { return ! folderPreset.valid || ! samePreset (captureCurrent(), folderPreset); }
 
 void FogProcessor::restoreFactorySlots()
 {
@@ -519,10 +524,8 @@ void FogProcessor::getStateInformation (juce::MemoryBlock& dest)
     state.appendChild (ps, nullptr);
     state.setProperty ("selected", selected.load(), nullptr);
     state.setProperty ("loaded", loaded.load(), nullptr);
-    state.setProperty ("uiScale2", uiScale.load(), nullptr);
-    state.setProperty ("uiScaleSet", uiScaleSet.load(), nullptr);
-    state.setProperty ("uiHeight3", uiHeight.load(), nullptr);
-    state.setProperty ("uiSize", uiSizeIdx.load(), nullptr);
+    state.setProperty ("folderPreset", onFolder ? (isFolderPresetEdited() ? 2 : 1) : 0, nullptr);      // 1 = preset du dossier, 2 = modifie depuis
+    presets.store (state);
     state.setProperty ("ccPreset", ccMap[learnPresetFs].load(), nullptr);    // anciennes versions
     state.setProperty ("ccBypass", ccMap[learnBypassFs].load(), nullptr);
     for (int i = 0; i < numLearn; ++i)
@@ -556,10 +559,6 @@ void FogProcessor::setStateInformation (const void* data, int size)
     }
     selected   = juce::jlimit (0, 7, (int) state.getProperty ("selected", 0));
     loaded     = juce::jlimit (-1, 7, (int) state.getProperty ("loaded", -1));
-    uiScale    = juce::jlimit (0.67f, 1.25f, (float) state.getProperty ("uiScale2", 0.67f));
-    // projets d'avant la v1.5 : une taille différente de 67 % avait été choisie pour cette instance
-    uiScaleSet = state.hasProperty ("uiScaleSet") ? (bool) state.getProperty ("uiScaleSet")
-                                                  : std::abs (uiScale.load() - 0.67f) > 0.005f;
     // assignations MIDI Learn : aucune par défaut (projet d'avant la v1.4 : footswitches ccPreset / ccBypass,
     // le reste non assigné). Une table exactement égale à l'ancienne table d'usine (CC 80 / 81, le reste
     // non assigné) n'a jamais été modifiée : elle est vidée.
@@ -577,17 +576,13 @@ void FogProcessor::setStateInformation (const void* data, int size)
         ccMap[i].store (factory ? -1 : loadedCC[i]);
     latchingPedals = (bool) state.getProperty ("latching", false);
     currentProgram = (int) state.getProperty ("program", 0);
-    uiHeight = (int) state.getProperty ("uiHeight3", 0);      // v2 : les tailles v1 (autre repere) ne sont pas reprises
-    uiHeight = 0;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
-    {
-        // v2.1 : taille du menu ; projet v2 : sa hauteur si c'est une des trois tailles du menu (495 / 557 / 743)
-        int idx = -1;
-        const int hs[3] = { 495, 557, 743 };
-        for (int i = 0; i < 3; ++i) if (uiHeight.load() > 0 && std::abs (uiHeight.load() - hs[i]) <= 2) idx = i;
-        uiSizeIdx = juce::jlimit (-1, 2, (int) state.getProperty ("uiSize", idx));
-        uiSizeIdx = -1;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
-    }
     apvts.replaceState (state);
+    const int fp = (int) state.getProperty ("folderPreset", 0);
+    presets.restore (state, fp > 0 ? NineHandsPresets::userIndex : 0);
+    onFolder = fp > 0;
+    folderPreset = captureCurrent(); folderPreset.valid = fp == 1;
+    lastFactory = -1;
+    ++presetCounter;
 }
 
 juce::AudioProcessorEditor* FogProcessor::createEditor() { return new FogEditor (*this); }

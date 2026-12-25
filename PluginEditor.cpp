@@ -1,8 +1,5 @@
 #include "PluginEditor.h"
-#include "NineHandsUserPresets.h"
 #include "BinaryData.h"
-#include "WigaWindowSize.h"
-#include "NineHandsGlow.h"
 
 using namespace juce;
 
@@ -71,7 +68,8 @@ FogEditor::FogEditor (FogProcessor& p) : AudioProcessorEditor (p), proc (p)
     for (int i = 0; i < 8; ++i) { lastVals[i] = faderValue (i); drawnFader[i] = -1.0f; }
     lastDryFx = roundToInt (proc.apvts.getRawParameterValue (FogIDs::dryFx)->load());
     lastQ = roundToInt (proc.apvts.getRawParameterValue (FogIDs::q)->load());
-    lastByp = proc.isBypassed(); lastLoaded = proc.getLoaded(); lastFactory = proc.lastFactory.load();
+    lastByp = proc.isBypassed();
+    lastPresetCounter = proc.presetCounter.load();
     presetText = proc.presetLine();
 
     // taille : 495 px de haut par defaut (« 60 % ») = taille minimale, proportions bloquees ;
@@ -160,6 +158,13 @@ void FogEditor::flash (const String& t, double seconds)
     statusUntil = Time::getMillisecondCounterHiRes() + seconds * 1000.0;
 }
 
+// message apres un choix de preset : il reste affiche, le nom du preset revient ensuite
+void FogEditor::say (const String& t)
+{
+    flash (t, 1.8);
+    lastPresetCounter = proc.presetCounter.load();
+}
+
 // fond + serigraphie + logo a la resolution physique de l'ecran, et calques du gros bouton a la bonne taille
 void FogEditor::rebuildCaches (float sc)
 {
@@ -205,50 +210,32 @@ void FogEditor::rebuildCaches (float sc)
         for (int i = 1; i <= 3; ++i) g.drawImageAt (fit (knobLayers[i]), 0, 0);
     }
     knobFrame = Image (Image::ARGB, kp, kp, true);
-    knobScratch = Image (Image::ARGB, kp, kp, true);
     drawnKnobAngle = 1.0e9f;
     renderKnob();
     repaint();
 }
 
-// image du gros bouton a l'angle courant : ombre (decalee a 45 deg vers le bas a droite) + pile, floues
-// dans le sens de la rotation pendant un saut de cran, puis reflets fixes
+// image du gros bouton a l'angle courant : ombre (decalee a 45 deg vers le bas a droite) + pile, toujours nettes,
+// puis reflets fixes
 void FogEditor::renderKnob()
 {
     if (! knobFrame.isValid()) return;
     const int kp = knobFrame.getWidth();
     const float c = (float) kp * 0.5f;
     knobFrame.clear (knobFrame.getBounds());
-    auto drawBlurred = [&] (Graphics& g, const Image& img, Point<float> off)
-    {
-        auto place = [&] (float a) { return AffineTransform::rotation (a, c, c).translated (off.x, off.y); };
-        if (knobBlur <= 0.0f) { g.drawImageTransformed (img, place (knobAngle), false); return; }
-        const int n = jlimit (4, 16, (int) std::ceil (knobBlur / degreesToRadians (3.0f)) + 1);
-        knobScratch.clear (knobScratch.getBounds());
-        {
-            Graphics gs (knobScratch);
-            gs.setImageResamplingQuality (Graphics::highResamplingQuality);
-            for (int i = 0; i < n; ++i)
-            {
-                const float t = (float) i / (float) (n - 1);
-                gs.setOpacity (1.0f / (float) (i + 1));                // moyenne progressive exacte
-                gs.drawImageTransformed (img, place (knobAngle - knobBlurDir * knobBlur * t), false);
-            }
-        }
-        g.drawImageAt (knobScratch, 0, 0);
-    };
+    auto place = [&] (Point<float> off) { return AffineTransform::rotation (knobAngle, c, c).translated (off.x, off.y); };
     Graphics g (knobFrame);
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
     const float off = 0.025f * (float) kp * 0.8232f;                   // ombre a 45 deg vers le bas a droite
-    drawBlurred (g, knobShadow, { off, off });
-    drawBlurred (g, knobStack, {});
+    g.drawImageTransformed (knobShadow, place ({ off, off }), false);
+    g.drawImageTransformed (knobStack, place ({}), false);
     g.drawImageAt (knobHighlight, 0, 0);
 }
 
 void FogEditor::settleForCapture()
 {
-    knobAngle = knobTarget = detentAngle (proc.getSelected()); knobBlur = 0.0f; renderKnob();
-    statusAlpha = Time::getMillisecondCounterHiRes() < statusUntil ? 1.0f : 0.0f;
+    knobAngle = knobTarget = detentAngle (proc.getSelected()); renderKnob();
+    statusAlpha = Time::getMillisecondCounterHiRes() < statusUntil && statusText.isNotEmpty() ? 1.0f : 0.0f;
     presetText = proc.presetLine();
     timerCallback();
     repaint();
@@ -315,6 +302,7 @@ void FogEditor::timerCallback()
     const auto nowMs = Time::getMillisecondCounter();
     if (getPeer() != lastPeer || now - lastRendererCheckMs > 1000.0) { lastRendererCheckMs = now; useSoftwareRenderer(); }
     hostLock.track (*this);
+    sizeKeeper.tick (*this, getHeight(), [this] { return sizeHeight (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes)); }, [this] (int h) { setWindowHeight (h); });
     if (resizeSettle > 0 && --resizeSettle == 0) rebuildCaches (physicalScale());
     else if (resizeSettle == 0 && now - lastScaleCheckMs > 250.0)
     {
@@ -333,33 +321,30 @@ void FogEditor::timerCallback()
         glow = (float) NineHandsGlow::percent (JucePlugin_Name) / 100.0f;     // reglage commun a toutes les fenetres
     }
 
-    // ---- gros bouton : maintenu 3 s = sauvegarde ; saut de cran en deux images avec flou de mouvement
+    // ---- gros bouton : maintenu 3 s = sauvegarde ; saut de cran en deux images
     if (knobDown && ! knobDragged && ! knobSaved && nowMs - knobDownTime >= 3000)
     {
         proc.savePreset (proc.getSelected()); knobSaved = true;
-        flash ("Saved to preset " + String (proc.getSelected() + 1));
+        say ("Saved to preset " + String (proc.getSelected() + 1));
     }
     knobTarget = detentAngle (proc.getSelected());
     {
-        const float before = knobAngle;
         if (std::abs (knobTarget - knobAngle) > 1.0e-4f)
             knobAngle = (knobSnapStep++ == 0) ? knobAngle + (knobTarget - knobAngle) * 0.65f : knobTarget;
         else knobSnapStep = 0;
-        const float v = knobAngle - before;
-        if (std::abs (v) > 1.0e-5f) knobBlurDir = v > 0.0f ? 1.0f : -1.0f;
-        knobBlur = jmax (jmin (std::abs (v), degreesToRadians (40.0f)), knobBlur * 0.6f);
-        if (knobBlur < 0.002f) knobBlur = 0.0f;
-        if (std::abs (knobAngle - drawnKnobAngle) > 1.0e-4f || knobBlur != drawnKnobBlur)
+        if (std::abs (knobAngle - drawnKnobAngle) > 1.0e-4f)
         {
             renderKnob();
-            drawnKnobAngle = knobAngle; drawnKnobBlur = knobBlur;
+            drawnKnobAngle = knobAngle;
             askRepaint (Rectangle<float> (layout::knobS, layout::knobS).withCentre (layout::knobPos));
         }
     }
 
     // ---- reglages qui bougent (souris, automation, MIDI) -> ligne d'etat ; changement de preset -> barre seulement
-    const int loaded = proc.getLoaded(), fact = proc.lastFactory.load();
-    const bool presetChanged = loaded != lastLoaded || fact != lastFactory;
+    const int loaded = proc.getLoaded();
+    const int pc = proc.presetCounter.load();
+    const bool presetChanged = pc != lastPresetCounter;
+    if (presetChanged) { lastPresetCounter = pc; statusUntil = 0.0; }       // preset charge : son nom tout de suite
     int moved = 0, last = -1;
     for (int i = 0; i < 8; ++i)
     {
@@ -377,17 +362,14 @@ void FogEditor::timerCallback()
         if (q != lastQ && lastQ >= 0) flash ("FILTER Q  " + String (qNames[jlimit (0, 3, q)]));
     }
     if (byp != lastByp) flash (byp ? "Bypass" : "Effect on", 1.6);
-    lastDryFx = df; lastQ = q; lastByp = byp; lastLoaded = loaded; lastFactory = fact;
+    lastDryFx = df; lastQ = q; lastByp = byp;
 
     if (const int lt = proc.learnTarget.load(); lt >= 0)
         flash ("MIDI LEARN  " + String (FogProcessor::learnDef (lt).name), 0.25);
     if (const int learned = proc.lastLearned.exchange (-1); learned >= 0)
         flash (String (FogProcessor::learnDef (learned).name) + " = CC " + String (proc.ccMap[learned].load()));
 
-    const float st = now < statusUntil ? 1.0f : 0.0f;
-    statusAlpha += (st - statusAlpha) * (st > statusAlpha ? 0.45f : 0.30f);      // ~120 ms a l'apparition, ~300 ms au retour
-    if (statusAlpha < 0.005f) statusAlpha = 0.0f;
-    if (statusAlpha > 0.995f) statusAlpha = 1.0f;
+    statusAlpha = now < statusUntil && statusText.isNotEmpty() ? 1.0f : 0.0f;       // la ligne d'etat remplace le nom du preset (sans fondu, jamais d'ecran vide) ; les fleches restent
     presetText = proc.presetLine();
 
     // ---- boutons relaches au plus tot 120 ms apres l'appui (l'enfoncement se voit toujours)
@@ -515,7 +497,7 @@ void FogEditor::drawBar (Graphics& g)
     const float rr = r.getHeight() * 0.5f;
     const bool barHot = hover == Hit::presetPrev || hover == Hit::presetName || hover == Hit::presetNext;
     g.setColour (Colour (0x96140808)); g.fillRoundedRectangle (r.expanded (0.75f), rr + 0.75f);      // fin contour sombre
-    g.setColour (barRim.brighter (barHot && statusAlpha <= 0.0f ? 0.3f : 0.0f)); g.fillRoundedRectangle (r, rr);   // liseré clair
+    g.setColour (barRim.brighter (barHot ? 0.3f : 0.0f)); g.fillRoundedRectangle (r, rr);   // liseré clair
     g.setColour (barFace); g.fillRoundedRectangle (r.reduced (1.0f), rr - 1.0f);
 
     // texte centre sur la hauteur des capitales (les jambages des g, p, y ne le font pas descendre)
@@ -536,21 +518,18 @@ void FogEditor::drawBar (Graphics& g)
         ga.draw (g, AffineTransform::translation (area.getCentreX() - tw * 0.5f, baseline));
     };
 
-    if (statusAlpha > 0.0f)
-        drawCentred (statusText, r.reduced (rr, 0.0f), statusAlpha, 0.6f);
-    const float a = 1.0f - statusAlpha;
-    if (a <= 0.0f) return;
     auto arrow = [&] (Rectangle<float> ar, bool left, bool hot)
     {
         Path p; const auto c = ar.getCentre(); const float sz = 5.5f;
         if (left) p.addTriangle (c.x + sz * 0.6f, c.y - sz, c.x + sz * 0.6f, c.y + sz, c.x - sz * 0.8f, c.y);
         else      p.addTriangle (c.x - sz * 0.6f, c.y - sz, c.x - sz * 0.6f, c.y + sz, c.x + sz * 0.8f, c.y);
-        g.setColour (barInk.withAlpha ((hot ? 1.0f : 0.6f) * a));
+        g.setColour (barInk.withAlpha (hot ? 1.0f : 0.6f));
         g.fillPath (p);
     };
     arrow (r.withWidth (arrowW), true, hover == Hit::presetPrev);
     arrow (r.withTrimmedLeft (r.getWidth() - arrowW), false, hover == Hit::presetNext);
-    drawCentred (presetText, r.reduced (arrowW, 0.0f), (hover == Hit::presetName ? 1.0f : 0.94f) * a, 0.7f);
+    if (statusAlpha > 0.0f) drawCentred (statusText, r.reduced (arrowW, 0.0f), 1.0f, 0.6f);          // la ligne d'etat remplace le nom du preset entre les fleches
+    else                    drawCentred (presetText, r.reduced (arrowW, 0.0f), hover == Hit::presetName ? 1.0f : 0.94f, 0.7f);
 }
 
 //==============================================================================
@@ -598,11 +577,7 @@ void FogEditor::mouseDown (const MouseEvent& e)
                          : h == Hit::fsByp ? FogProcessor::learnBypassFs : -1);
         return;
     }
-    if (statusAlpha > 0.0f && layout::presetRect.contains (u))
-    {   // la ligne d'etat ne bloque pas : un clic fait revenir la barre de presets
-        statusUntil = 0.0;
-        return;
-    }
+    if (layout::presetRect.contains (u)) statusUntil = 0.0;       // la ligne d'etat ne bloque pas les clics
     dragging = h;
     const double now = Time::getMillisecondCounterHiRes();
     switch (h)
@@ -715,9 +690,9 @@ void FogEditor::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
 //==============================================================================
 void FogEditor::stepPreset (int delta)
 {
+    // les 8 presets de la pedale, puis ceux du dossier
     const int l = proc.getLoaded();
-    const int base = l >= 0 ? l : proc.getSelected();
-    proc.loadPreset ((base + delta + 8) % 8);
+    userPresets.step (delta, proc.isFolderPreset() ? NineHandsPresets::userIndex : l >= 0 ? l : proc.getSelected(), 8, [this] (int i) { proc.loadPreset (i); });
 }
 
 void FogEditor::showPresetMenu()
@@ -726,25 +701,27 @@ void FogEditor::showPresetMenu()
     m.setLookAndFeel (&menuLnf);
     NineHandsMenu::addHeader (m, menuLnf.f, NineHandsMenu::icoPreset, menuAccent, "Presets", proc.presetLine());
     const auto& list = getFactoryPresets();
-    m.addSectionHeader ("Pedal presets (knob 1-8)");
+    m.addSectionHeader ("Pedal Presets (Knob 1-8)");
     for (int i = 0; i < 8; ++i)
-        m.addItem (1 + i, "Preset " + String (i + 1) + "  " + String (list[(size_t) i].name), true, proc.getLoaded() == i);
+        NineHandsMenu::addItem (m, 1 + i, "Preset " + String (i + 1) + "  " + String (list[(size_t) i].name), NineHandsMenu::icoDot, true, proc.getLoaded() == i);
     m.addSeparator();
     PopupMenu fac;
-    for (int i = 0; i < (int) list.size(); ++i) fac.addItem (200 + i, String (i + 1) + ". " + list[(size_t) i].name, true, proc.lastFactory.load() == i);
-    m.addSubMenu ("Factory sounds", fac);
+    for (int i = 0; i < (int) list.size(); ++i) NineHandsMenu::addItem (fac, 200 + i, String (i + 1) + ". " + list[(size_t) i].name, NineHandsMenu::icoDot, true, proc.lastFactory.load() == i);
+    m.addSubMenu ("Factory Sounds", fac);
     PopupMenu save;
-    for (int i = 0; i < 8; ++i) save.addItem (100 + i, "Save to preset " + String (i + 1));
-    m.addSubMenu ("Save current sound", save);
-    m.addItem (300, "Restore factory sounds in presets 1-8");
+    for (int i = 0; i < 8; ++i) save.addItem (100 + i, "Save To Preset " + String (i + 1));
+    m.addSubMenu ("Save Current Sound", save);
+    m.addItem (300, "Restore Factory Sounds In Presets 1-8");
+    m.addSeparator();
+    userPresets.add (m, proc.isFolderPreset() && ! proc.isFolderPresetEdited() ? NineHandsPresets::userIndex : NineHandsPresets::editedIndex);
     const auto area = layout::presetRect.transformedBy (AffineTransform::scale (k())).getSmallestIntegerContainer();
-    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (area)),
+    m.showMenuAsync (NineHandsWindow::centredOn (m, menuLnf, localAreaToGlobal (area)),
         [safe = Component::SafePointer<FogEditor> (this)] (int r)
         {
-            if (safe == nullptr || r == 0) return;
+            if (safe == nullptr || r == 0 || safe->userPresets.handle (r)) return;
             auto& pr = safe->proc;
             if (r >= 1 && r <= 8) pr.loadPreset (r - 1);
-            else if (r >= 100 && r < 108) { pr.savePreset (r - 100); safe->flash ("Saved to preset " + String (r - 99)); }
+            else if (r >= 100 && r < 108) { pr.savePreset (r - 100); safe->say ("Saved to preset " + String (r - 99)); }
             else if (r >= 200 && r < 300) pr.applyFactory (r - 200);
             else if (r == 300) { pr.restoreFactorySlots(); safe->flash ("Factory sounds restored in presets 1-8"); }
         });
@@ -758,7 +735,7 @@ PopupMenu FogEditor::buildContextMenu (int learnIdx)
     using namespace NineHandsMenu;
     PopupMenu menu;
     menu.setLookAndFeel (&menuLnf);
-    auto ccText = [this] (int i) { const int cc = proc.ccMap[i].load(); return cc >= 0 ? "CC " + String (cc) : String ("not assigned"); };
+    auto ccText = [this] (int i) { const int cc = proc.ccMap[i].load(); return cc >= 0 ? "CC " + String (cc) : String ("Not Assigned"); };
     const int lt = proc.learnTarget.load();
     if (learnIdx >= 0)
     {
@@ -769,16 +746,16 @@ PopupMenu FogEditor::buildContextMenu (int learnIdx)
         addHeader (menu, menuLnf.f, ico, menuAccent, name, "MIDI: " + ccText (learnIdx));
         menu.addItem (1000 + learnIdx, "MIDI Learn: " + name, true, lt == learnIdx);
         menu.addItem (1100 + learnIdx, "Clear MIDI: " + name, proc.ccMap[learnIdx].load() >= 0);
-        menu.addItem (1200, "Cancel MIDI learn", lt >= 0);
+        menu.addItem (1200, "Cancel MIDI Learn", lt >= 0);
         return menu;
     }
 
-    addHeader (menu, menuLnf.f, icoPedal, menuAccent, "Fog Z", "Polyphonic octaves  v" + String (JucePlugin_VersionString));
+    addHeader (menu, menuLnf.f, icoPedal, menuAccent, "Fog Z", "Polyphonic Octaves  v" + String (JucePlugin_VersionString));
     const auto& list = getFactoryPresets();
     PopupMenu fac;
     for (int i = 0; i < (int) list.size(); ++i) NineHandsMenu::addItem (fac, 200 + i, String (i + 1) + ". " + list[(size_t) i].name, icoDot, true, proc.lastFactory.load() == i);
-    menu.addSubMenu ("Factory presets", fac);
-    NineHandsUserPresets::addMenus (menu, JucePlugin_Name, 500, 600, -1);      // presets utilisateur User 1-9 (fichier commun)
+    menu.addSubMenu ("Factory Presets", fac);
+    userPresets.add (menu, proc.isFolderPreset() && ! proc.isFolderPresetEdited() ? NineHandsPresets::userIndex : NineHandsPresets::editedIndex);
     menu.addSeparator();
 
     PopupMenu midi;
@@ -786,8 +763,8 @@ PopupMenu FogEditor::buildContextMenu (int learnIdx)
     for (int i = 0; i < FogProcessor::numLearn; ++i)
         NineHandsMenu::addItem (midi, 1000 + i, "Learn: " + String (FogProcessor::learnDef (i).name) + " (" + ccText (i) + ")", i >= 11 ? icoSwitch : icoMidi, true, lt == i);
     midi.addSeparator();
-    midi.addItem (1200, "Cancel MIDI learn", lt >= 0);
-    midi.addItem (1201, "Clear all MIDI assignments");
+    midi.addItem (1200, "Cancel MIDI Learn", lt >= 0);
+    midi.addItem (1201, "Clear All MIDI Assignments");
     midi.addSeparator();
     NineHandsWindow::addMidiFootswitchMode (midi, proc.latchingPedals.load());
     menu.addSubMenu ("MIDI", midi);
@@ -795,8 +772,8 @@ PopupMenu FogEditor::buildContextMenu (int learnIdx)
 
     const char* names[numSizes] = { "60 %", "75 %", "100 %" };
     const int heights[numSizes] = { sizeHeight (0), sizeHeight (1), sizeHeight (2) };
-    menu.addSubMenu ("Plugin size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
-    menu.addSubMenu ("Glow intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
+    menu.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
+    menu.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
     return menu;
 }
 
@@ -806,7 +783,7 @@ void FogEditor::showContextMenu (int learnIdx)
     menu.showMenuAsync (PopupMenu::Options().withMousePosition(),       // toujours la ou l'on clique
         [safe = Component::SafePointer<FogEditor> (this)] (int r)
         {
-            if (safe == nullptr || r == 0) return;
+            if (safe == nullptr || r == 0 || safe->userPresets.handle (r)) return;
             auto& ed = *safe;
             auto& pr = ed.proc;
             int inst = pr.uiSizeIdx.load();
@@ -814,8 +791,6 @@ void FogEditor::showContextMenu (int learnIdx)
             if (sz >= 0) { pr.uiSizeIdx = inst; ed.setWindowHeight (sizeHeight (sz)); return; }
             if (const int pc = NineHandsWindow::handleGlow (r, JucePlugin_Name)) { ed.setGlowPercent (pc); ed.flash ("Glow  " + String (pc) + " %"); return; }
             if (r >= 200 && r < 300) pr.applyFactory (r - 200);
-            else if (r > 500 && r < 510) { if (NineHandsUserPresets::load (pr, JucePlugin_Name, r - 500)) ed.flash ("User " + String (r - 500) + " loaded"); }
-            else if (r > 600 && r < 610) { if (NineHandsUserPresets::save (pr, JucePlugin_Name, r - 600, { FogIDs::bypass })) ed.flash ("Saved to User " + String (r - 600)); }
             else if (r == NineHandsWindow::idLatch)     pr.latchingPedals = true;
             else if (r == NineHandsWindow::idMomentary) pr.latchingPedals = false;
             else if (r >= 1000 && r < 1000 + FogProcessor::numLearn)
