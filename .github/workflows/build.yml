@@ -20,8 +20,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: FogZ-VST3-Windows
-          # wildcard: works whatever the CMake target is called
-          path: build/*_artefacts/Release/VST3/
+          path: build/FogZ_artefacts/Release/VST3/
 
   macos:
     runs-on: ${{ inputs.mac_runner || 'macos-15' }}   # Mac Apple Silicon par defaut (binaire universel) ; mac-retry.yml relance sur macos-15-intel si aucune machine n'est prise
