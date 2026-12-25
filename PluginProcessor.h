@@ -97,7 +97,7 @@ public:
     std::atomic<int> lastLearned { -1 };          // dernière commande apprise (lue et remise à -1 par la fenêtre)
     void clearMidiMap();                          // efface toutes les assignations (-1)
     std::atomic<bool> latchingPedals { false };    // pedal sends 127 / 0 on alternate presses
-    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, le temps de la session
 
     juce::AudioProcessorValueTreeState apvts;
 
