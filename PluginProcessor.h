@@ -9,7 +9,7 @@
 namespace FogIDs
 {
     static const char* const faders[8] = { "dry", "octm2", "octm1", "octp1", "octp2", "attack", "lpf", "detune" };
-    static const char* const faderNames[8] = { "DRY OUTPUT", "-2 OCTAVES", "-1 OCTAVE", "+1 OCTAVE", "+2 OCTAVES", "ATTACK", "LP FILTER", "DETUNE" };
+    static const char* const faderNames[8] = { "Dry Output", "-2 Octaves", "-1 Octave", "+1 Octave", "+2 Octaves", "Attack", "LP Filter", "Detune" };
     static const char* const dryFx  = "dryfx";
     static const char* const q      = "q";
     static const char* const bypass = "bypass";
@@ -131,6 +131,7 @@ private:
     juce::AudioBuffer<float> work;           // mono in + 4 voices
     std::array<juce::SmoothedValue<float>, 8> sm;
     juce::SmoothedValue<float> bypassMix;
+    juce::SmoothedValue<float> qSm, qCompSm, dryAttMix, dryLpMix, dryDetMix;   // v2.3.1 : Q et DRY FX sans clic
     float dryEnv = 1.0f, fastEnv = 0, slowEnv = 0, dryHold = 0; bool dryRetrig = false;
     float rmsEnv = 0.0f, peakHold = 0.0f, susGain = 1.0f;
     float stopFast = 0.0f, stopSlow = 0.0f, stopGain = 1.0f;

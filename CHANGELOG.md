@@ -1,5 +1,11 @@
 # FogZ - historique des modifications
 
+## 2.3.1 (25 déc. 2026)
+- Son direct : en DRY FX rouge, vert ou ambre, il ne coupe plus les fins de notes ni les notes jouées doucement ; seule la montée (Attack) agit sur lui.
+- DRY FX et Q : changer de mode ne fait plus de clic, le passage se fait en douceur.
+- Noms des réglages, des modes et de la ligne d'état avec une majuscule à chaque mot (Dry Output, Attack + LP, Q 4 (Peak), Effect On…).
+- Faders : Ctrl, Cmd ou Alt + clic remet la valeur par défaut (comme le double-clic).
+
 ## 2.3.0 (25 déc. 2026)
 - Presets dans un dossier : Load User Preset, Save User Preset et Preset Folder (clic sur la barre de presets ou clic droit) enregistrent et chargent autant de presets que voulu dans le dossier choisi, sous-dossiers compris. Un dossier par pédale, ou un seul pour toutes les pédales.
 - Les anciens presets User 1 à 9 sont repris automatiquement dans ce dossier.

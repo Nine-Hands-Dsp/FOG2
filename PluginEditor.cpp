@@ -10,8 +10,8 @@ namespace
     const Colour menuAccent (0xffd9483b);          // rouge de la pedale (pastille des en-tetes de menu)
     constexpr float arrowW = 34.0f;
     constexpr float knobStep = 18.0f;              // unites de souris par cran du gros bouton
-    const char* dryNames[4] = { "DRY CLEAN", "ATTACK", "ATTACK + LP", "ATTACK + LP + DETUNE" };
-    const char* qNames[4]   = { "1 (FLAT)", "2", "3", "4 (PEAK)" };
+    const char* dryNames[4] = { "Dry Clean", "Attack", "Attack + LP", "Attack + LP + Detune" };
+    const char* qNames[4]   = { "1 (Flat)", "2", "3", "4 (Peak)" };
 
     Image png (const void* d, int n) { return ImageCache::getFromMemory (d, n); }
     float detentAngle (int sel) { return degreesToRadians (-105.0f + 30.0f * (float) jlimit (0, 7, sel)); }
@@ -269,7 +269,7 @@ String FogEditor::faderText (int i, float v) const
 {
     if (i == 5)
     {
-        if (v < 0.02f) return "OFF";
+        if (v < 0.02f) return "Off";
         const float s = 0.010f * std::pow (300.0f, (v - 0.02f) / 0.98f);
         return s < 1.0f ? String (roundToInt (s * 1000)) + " ms" : String (s, 2) + " s";
     }
@@ -358,10 +358,10 @@ void FogEditor::timerCallback()
     if (! presetChanged && moved <= 2)
     {
         if (last >= 0) flash (String (FogIDs::faderNames[last]) + "  " + faderText (last, lastVals[last]));
-        if (df != lastDryFx && lastDryFx >= 0) flash ("DRY FX  " + String (dryNames[jlimit (0, 3, df)]));
-        if (q != lastQ && lastQ >= 0) flash ("FILTER Q  " + String (qNames[jlimit (0, 3, q)]));
+        if (df != lastDryFx && lastDryFx >= 0) flash ("Dry FX  " + String (dryNames[jlimit (0, 3, df)]));
+        if (q != lastQ && lastQ >= 0) flash ("Filter Q  " + String (qNames[jlimit (0, 3, q)]));
     }
-    if (byp != lastByp) flash (byp ? "Bypass" : "Effect on", 1.6);
+    if (byp != lastByp) flash (byp ? "Bypass" : "Effect On", 1.6);
     lastDryFx = df; lastQ = q; lastByp = byp;
 
     if (const int lt = proc.learnTarget.load(); lt >= 0)
@@ -583,18 +583,24 @@ void FogEditor::mouseDown (const MouseEvent& e)
     switch (h)
     {
         case Hit::fader:
+            if (e.mods.isCommandDown() || e.mods.isAltDown())
+            {   // Ctrl / Cmd / Alt + clic = valeur par defaut (comme le double-clic)
+                setFader (fi, proc.apvts.getParameter (FogIDs::faders[fi])->getDefaultValue(), false);
+                dragging = Hit::none;
+                break;
+            }
             dragFader = fi; dragStart = u; dragStartV = faderValue (fi);
             proc.apvts.getParameter (FogIDs::faders[fi])->beginChangeGesture();
             flash (String (FogIDs::faderNames[fi]) + "  " + faderText (fi, dragStartV));
             break;
         case Hit::dryBtn:
             dryDown = true; dryUpAt = 0.0; repaint();
-            cycleParam (FogIDs::dryFx, "DRY FX", { dryNames[0], dryNames[1], dryNames[2], dryNames[3] });
+            cycleParam (FogIDs::dryFx, "Dry FX", { dryNames[0], dryNames[1], dryNames[2], dryNames[3] });
             dryUpAt = -(now + 120.0);
             break;
         case Hit::qBtn:
             qDown = true; qUpAt = 0.0; repaint();
-            cycleParam (FogIDs::q, "FILTER Q", { qNames[0], qNames[1], qNames[2], qNames[3] });
+            cycleParam (FogIDs::q, "Filter Q", { qNames[0], qNames[1], qNames[2], qNames[3] });
             qUpAt = -(now + 120.0);
             break;
         case Hit::knob:

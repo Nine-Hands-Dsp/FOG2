@@ -43,7 +43,7 @@ const FogProcessor::LearnDef& FogProcessor::learnDef (int i)
         { "detune",   "Detune",            -1, learnContinuous, 0 },
         { "dryfx",    "Dry FX",            -1, learnSelector,   4 },   // CC réparti sur les 4 positions
         { "q",        "Filter Q",          -1, learnSelector,   4 },
-        { "presetKnob", "Preset knob",     -1, learnSelector,   8 },   // charge le preset 1-8 (comme tourner le bouton)
+        { "presetKnob", "Preset Knob",     -1, learnSelector,   8 },   // charge le preset 1-8 (comme tourner le bouton)
         { "presetFs", "Preset", 80, learnFootswitch, 0 },   // anciens CC d'usine 80 / 81 (projets anciens)
         { "bypass",   "Bypass", 81, learnFootswitch, 0 },
     };
@@ -125,9 +125,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout FogProcessor::createLayout()
                                                       AudioParameterFloatAttributes().withStringFromValueFunction (txt)));
     }
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { FogIDs::dryFx, 1 }, "Dry FX",
-                                                   StringArray { "Dry clean", "Dry > Attack", "Dry > Attack + LP", "Dry > Attack + LP + Detune" }, getFactoryPresets()[0].p.dryFx));
+                                                   StringArray { "Dry Clean", "Dry > Attack", "Dry > Attack + LP", "Dry > Attack + LP + Detune" }, getFactoryPresets()[0].p.dryFx));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { FogIDs::q, 1 }, "Filter Q",
-                                                   StringArray { "Q 1 (flat)", "Q 2", "Q 3", "Q 4 (peak)" }, getFactoryPresets()[0].p.q));
+                                                   StringArray { "Q 1 (Flat)", "Q 2", "Q 3", "Q 4 (Peak)" }, getFactoryPresets()[0].p.q));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { FogIDs::bypass, 1 }, "Bypass", false));
     return l;
 }
@@ -150,6 +150,17 @@ void FogProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     work.setSize (5, samplesPerBlock, false, true, true);
     for (int i = 0; i < 8; ++i) { sm[(size_t) i].reset (sampleRate, 0.03); sm[(size_t) i].setCurrentAndTargetValue (raw[(size_t) i]->load()); }
     bypassMix.reset (sampleRate, 0.015);
+    // v2.3.1 : Q et routage DRY FX glissent en 20 ms (plus de clic quand on appuie sur DRY FX ou Q)
+    for (auto* s : { &qSm, &qCompSm, &dryAttMix, &dryLpMix, &dryDetMix }) s->reset (sampleRate, 0.020);
+    {
+        const int df0 = juce::jlimit (0, 3, (int) std::lround (rawDryFx->load()));
+        const int q0  = juce::jlimit (0, 3, (int) std::lround (rawQ->load()));
+        qSm.setCurrentAndTargetValue (qValues[q0]);
+        qCompSm.setCurrentAndTargetValue (1.0f / (1.0f + 0.11f * (qValues[q0] - 0.707f)));
+        dryAttMix.setCurrentAndTargetValue (df0 >= 1 ? 1.0f : 0.0f);
+        dryLpMix.setCurrentAndTargetValue (df0 >= 2 ? 1.0f : 0.0f);
+        dryDetMix.setCurrentAndTargetValue (df0 == 3 ? 1.0f : 0.0f);
+    }
     bypassMix.setCurrentAndTargetValue (bypassParam->get() ? 1.0f : 0.0f);
     dryEnv = 1.0f; fastEnv = slowEnv = 0.0f; dryHold = 0; dryRetrig = false; rmsEnv = peakHold = 0.0f; susGain = 1.0f; stopFast = stopSlow = 0.0f; stopGain = 1.0f; idleLvl = 0.0f; idleFloor = 3.0e-3f; idleGain = 0.0f; idleFreeze = 0; gateOpen = false; gateHold = 0;
 }
@@ -221,8 +232,11 @@ void FogProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     bypassMix.setTargetValue (rawBypass->load (std::memory_order_relaxed) > 0.5f ? 1.0f : 0.0f);
 
     const float attSec = attackSeconds (raw[5]->load (std::memory_order_relaxed));
-    const float qv = qValues[qIdx];
-    const float qComp = 1.0f / (1.0f + 0.11f * (qv - 0.707f));
+    qSm.setTargetValue (qValues[qIdx]);
+    qCompSm.setTargetValue (1.0f / (1.0f + 0.11f * (qValues[qIdx] - 0.707f)));
+    dryAttMix.setTargetValue (dryFx >= 1 ? 1.0f : 0.0f);
+    dryLpMix.setTargetValue (dryFx >= 2 ? 1.0f : 0.0f);
+    dryDetMix.setTargetValue (dryFx == 3 ? 1.0f : 0.0f);
 
     // ---------------- mono sum -> octave engine ----------------
     float* mono = work.getWritePointer (0);
@@ -280,13 +294,17 @@ void FogProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         sm[5].getNextValue();
         const float cut  = sm[6].getNextValue();
         const float det  = sm[7].getNextValue();
-        if ((i & 15) == 0 || cut != lastCut) { if (std::abs (cut - lastCut) > 1.0e-4f) lpf.setParams (cutoffHz (cut), qv); lastCut = cut; }
+        const bool  qMoving = qSm.isSmoothing();
+        const float qv    = qSm.getNextValue();
+        const float qComp = qCompSm.getNextValue();
+        const float mAtt = dryAttMix.getNextValue(), mLp = dryLpMix.getNextValue(), mDet = dryDetMix.getNextValue();
+        if (std::abs (cut - lastCut) > 1.0e-4f || (qMoving && (i & 7) == 0)) { lpf.setParams (cutoffHz (cut), qv); lastCut = cut; }
 
         // ---- dry attack envelope (global onset detector) ----
         const float ax = std::abs (mono[i]);
         fastEnv += (ax - fastEnv) * fastC;
         slowEnv += (ax - slowEnv) * slowC;
-        if (attSec > 0.0f && dryFx >= 1)
+        if (attSec > 0.0f)                 // tourne toujours : passer en DRY FX rouge ne fait pas de saut
         {
             if (dryHold > 0) dryHold -= 1.0f;
             else if (fastEnv > 2.2f * slowEnv + 1.0e-4f && fastEnv > 0.004f) { dryRetrig = true; dryHold = (float) hold; }
@@ -297,7 +315,7 @@ void FogProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 
         // ---- swell sustain: with ATTACK on, the decaying note is held up while it swells in,
         //      so the swell ends loud (like a compressed volume-pedal swell) ----
-        float sus = 1.0f;
+        float sus = 1.0f, swellSus = 1.0f;
         if (attSec > 0.0f)
         {
             rmsEnv += (ax * ax - rmsEnv) * rmsC;
@@ -306,7 +324,7 @@ void FogProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             peakHold = std::max (lev, peakHold * holdDecay);
             const float target = lev > 2.0e-4f ? juce::jlimit (1.0f, susMax, peakHold / lev) : 1.0f;
             susGain += (target - susGain) * susC;
-            sus = susGain;
+            sus = swellSus = susGain;
         }
         else susGain = 1.0f;
 
@@ -341,21 +359,25 @@ void FogProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         const float up  = (gP1 * voices[2][i] + gP2 * voices[3][i]) * sus;
         float upL, upR; detUp.process (up, det, upL, upR);
 
+        // son direct : la montee (ATTACK) et son maintien seulement ; jamais les portes des octaves
+        // (porte de repos, suiveur d'arret) qui coupaient les fins de notes et les notes jouees doucement
         float dL = inL[i] * gDry, dR = inR[i] * gDry;
-        if (dryFx >= 1) { const float sw = dryEnv * std::sqrt (dryEnv) * sus; dL *= sw; dR *= sw; }   // same swell curve as the octaves
-        if (dryFx == 3) { float t; detDryL.process (dL, det, dL, t); detDryR.process (dR, det, t, dR); }
-
-        const bool dryThroughLp = dryFx >= 2;
+        {
+            const float sw = 1.0f + (dryEnv * std::sqrt (dryEnv) * swellSus - 1.0f) * mAtt;   // same swell curve as the octaves
+            dL *= sw; dR *= sw;
+            float tL, tR, t;
+            detDryL.process (dL, det, tL, t); detDryR.process (dR, det, t, tR);              // tourne toujours : pas de trou au passage en ambre
+            dL += (tL - dL) * mDet; dR += (tR - dR) * mDet;
+        }
         if (outR == nullptr) { upL = 0.5f * (upL + upR); dL = 0.5f * (dL + dR); }
-        const float yL = lpf.process (0, (low + upL) * qComp + (dryThroughLp ? dL * qComp : 0.0f)) + (dryThroughLp ? 0.0f : dL);
-        const float yR = outR != nullptr
-                           ? lpf.process (1, (low + upR) * qComp + (dryThroughLp ? dR * qComp : 0.0f)) + (dryThroughLp ? 0.0f : dR)
-                           : yL;
+        const float yL = lpf.process (0, (low + upL + dL * mLp) * qComp) + dL * (1.0f - mLp);
+        const float yR = outR != nullptr ? lpf.process (1, (low + upR + dR * mLp) * qComp) + dR * (1.0f - mLp) : yL;
 
         const float b = bypassMix.getNextValue();
         const float xl = inL[i], xr = inR[i];
-        outL[i] = softLimit (yL) + (xl - softLimit (yL)) * b;
-        if (outR != nullptr) outR[i] = softLimit (yR) + (xr - softLimit (yR)) * b;
+        const float sl = softLimit (yL);
+        outL[i] = sl + (xl - sl) * b;
+        if (outR != nullptr) { const float sr2 = softLimit (yR); outR[i] = sr2 + (xr - sr2) * b; }
     }
 }
 
