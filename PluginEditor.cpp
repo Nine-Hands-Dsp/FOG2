@@ -72,17 +72,15 @@ FogEditor::FogEditor (FogProcessor& p) : AudioProcessorEditor (p), proc (p)
     lastPresetCounter = proc.presetCounter.load();
     presetText = proc.presetLine();
 
-    // taille : 495 px de haut par defaut (« 60 % ») = taille minimale, proportions bloquees ;
-    // ouverture a la taille enregistree pour cette instance, sinon a la taille par defaut choisie dans le menu
+    // taille : 495 px de haut par defaut (« 60 % ») = taille minimale, proportions bloquees
     const double aspect = (double) baseW / (double) baseH;
-    const int h0 = sizeHeight (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes));
     setResizable (true, true);
     setResizeLimits (roundToInt (heightDefault * aspect), heightDefault, roundToInt (heightMax * aspect), heightMax);
     getConstrainer()->setFixedAspectRatio (aspect);
     hostLock.setLimits (roundToInt (heightDefault * aspect), heightDefault, roundToInt (heightMax * aspect), heightMax);
     setOpaque (true);
-    openHeight = h0;
-    setSize (roundToInt (h0 * aspect), h0);
+    // taille de la fenetre : celle choisie pour elle (enregistree avec le projet), sinon la taille par defaut
+    sizeKeeper.open (*this, WigaWindowSize::file (JucePlugin_Name), proc.ownSize, { { 60, sizeHeight (0) }, { 75, sizeHeight (1) }, { 100, sizeHeight (2) } }, heightMax, [this] (int h) { setWindowHeight (h); });
     rebuildCaches();
     startTimerHz (30);
 }
@@ -302,7 +300,7 @@ void FogEditor::timerCallback()
     const auto nowMs = Time::getMillisecondCounter();
     if (getPeer() != lastPeer || now - lastRendererCheckMs > 1000.0) { lastRendererCheckMs = now; useSoftwareRenderer(); }
     hostLock.track (*this);
-    sizeKeeper.tick (*this, getHeight(), [this] { return sizeHeight (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes)); }, [this] (int h) { setWindowHeight (h); });
+    sizeKeeper.tick();
     if (resizeSettle > 0 && --resizeSettle == 0) rebuildCaches (physicalScale());
     else if (resizeSettle == 0 && now - lastScaleCheckMs > 250.0)
     {
@@ -776,9 +774,7 @@ PopupMenu FogEditor::buildContextMenu (int learnIdx)
     menu.addSubMenu ("MIDI", midi);
     menu.addSeparator();
 
-    const char* names[numSizes] = { "60 %", "75 %", "100 %" };
-    const int heights[numSizes] = { sizeHeight (0), sizeHeight (1), sizeHeight (2) };
-    menu.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
+    menu.addSubMenu ("Plugin Size", sizeKeeper.menu());
     menu.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
     return menu;
 }
@@ -792,9 +788,7 @@ void FogEditor::showContextMenu (int learnIdx)
             if (safe == nullptr || r == 0 || safe->userPresets.handle (r)) return;
             auto& ed = *safe;
             auto& pr = ed.proc;
-            int inst = pr.uiSizeIdx.load();
-            const int sz = NineHandsWindow::handleSize (r, JucePlugin_Name, numSizes, inst);
-            if (sz >= 0) { pr.uiSizeIdx = inst; ed.setWindowHeight (sizeHeight (sz)); return; }
+            if (ed.sizeKeeper.handle (r)) return;
             if (const int pc = NineHandsWindow::handleGlow (r, JucePlugin_Name)) { ed.setGlowPercent (pc); ed.flash ("Glow  " + String (pc) + " %"); return; }
             if (r >= 200 && r < 300) pr.applyFactory (r - 200);
             else if (r == NineHandsWindow::idLatch)     pr.latchingPedals = true;

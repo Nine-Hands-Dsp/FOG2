@@ -96,7 +96,7 @@ private:
     juce::Image knobLayers[5];                          // shadow, crown, cap, marker, highlight (512 px)
     int cacheW = 0, cacheH = 0;
     float cacheScale = 0.0f, forcedScale = 0.0f;
-    int resizeSettle = 0, openHeight = 0;
+    int resizeSettle = 0;
     void* lastPeer = nullptr;
     double lastPaintMs = 0.0, repaintAskedMs = 0.0, lastScaleCheckMs = 0.0, lastRendererCheckMs = 0.0, lastGlowReadMs = 0.0;
 

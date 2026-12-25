@@ -554,12 +554,13 @@ void FogProcessor::getStateInformation (juce::MemoryBlock& dest)
         state.setProperty (juce::String ("cc_") + learnDef (i).id, ccMap[i].load(), nullptr);
     state.setProperty ("latching", latchingPedals.load(), nullptr);
     state.setProperty ("program", currentProgram.load(), nullptr);
-    if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
+    if (auto xml = state.createXml()) { ownSize.save (*xml); copyXmlToBinary (*xml, dest); }
 }
 
 void FogProcessor::setStateInformation (const void* data, int size)
 {
     auto xml = getXmlFromBinary (data, size);
+    if (xml != nullptr) ownSize.load (*xml);
     if (xml == nullptr) return;
     auto state = juce::ValueTree::fromXml (*xml);
     if (! state.hasType (apvts.state.getType())) return;

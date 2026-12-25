@@ -4,6 +4,7 @@
 #include <array>
 #include "OctaveEngine.h"
 #include "NineHandsPresets.h"
+#include "NineHandsSize.h"
 
 // order used everywhere (faders, presets)
 namespace FogIDs
@@ -96,7 +97,7 @@ public:
     std::atomic<int> lastLearned { -1 };          // dernière commande apprise (lue et remise à -1 par la fenêtre)
     void clearMidiMap();                          // efface toutes les assignations (-1)
     std::atomic<bool> latchingPedals { false };    // pedal sends 127 / 0 on alternate presses
-    std::atomic<int>   uiSizeIdx { -1 };          // v2.1 : taille choisie au menu de cette instance (0..2), -1 = taille par defaut
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
 
     juce::AudioProcessorValueTreeState apvts;
 
